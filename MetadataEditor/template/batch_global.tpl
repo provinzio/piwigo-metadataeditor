@@ -59,7 +59,7 @@
   <fieldset>
     <legend>{'Options'|@translate}</legend>
     <label>
-      <input type="checkbox" name="me_backup" value="1">
+      <input type="checkbox" name="me_backup" value="1" {if $ME_backup_default}checked="checked"{/if}>
       {'Keep a backup copy of the original file (*_original)'|@translate}
     </label>
   </fieldset>

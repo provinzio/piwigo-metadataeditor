@@ -4,7 +4,7 @@
 
 {if $ME_test_result}
   <div class="{if $ME_test_result.success}infos{else}errors{/if}">
-    {$ME_test_result.message}
+    {$ME_test_result.message|escape:'html'}
   </div>
 {/if}
 
@@ -14,7 +14,7 @@
 
     <p>
       <label for="exiftool_path">{'Path to the exiftool executable'|@translate}</label><br>
-      <input type="text" id="exiftool_path" name="exiftool_path" size="50" value="{$ME_exiftool_path}">
+      <input type="text" id="exiftool_path" name="exiftool_path" size="50" value="{$ME_exiftool_path|escape:'html'}">
       <input type="submit" name="me_test_exiftool" value="{'Test'|@translate}">
     </p>
 

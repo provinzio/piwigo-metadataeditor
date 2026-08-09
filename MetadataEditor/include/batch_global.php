@@ -17,6 +17,8 @@ function metadataeditor_batch_global()
 {
   global $template;
 
+  $conf_plugin = metadataeditor_get_conf();
+
   $template->set_filename('ME_batch_global', METADATAEDITOR_PATH.'template/batch_global.tpl');
 
   $template->assign('ME_units', array(
@@ -24,6 +26,8 @@ function metadataeditor_batch_global()
     'hours'   => l10n('Hours'),
     'days'    => l10n('Days'),
   ));
+
+  $template->assign('ME_backup_default', !empty($conf_plugin['backup_default']));
 
   $template->append('element_set_global_plugins_actions', array(
     'ID'      => 'metadataeditor',

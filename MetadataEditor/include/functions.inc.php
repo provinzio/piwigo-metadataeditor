@@ -177,8 +177,6 @@ function metadataeditor_build_offset($amount, $unit)
  */
 function metadataeditor_apply_to_images($collection, $fields)
 {
-  global $conf;
-
   $updated = array();
   $errors = array();
 
