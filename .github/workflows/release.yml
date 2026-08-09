@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build plugin zip and create release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the plugin version matches the tag
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          plugin_version=$(sed -n 's/^Version: \(.*\)$/\1/p' MetadataEditor/main.inc.php | tr -d '[:space:]')
+          echo "tag: $tag_version / main.inc.php: $plugin_version"
+          if [ "$tag_version" != "$plugin_version" ]; then
+            echo "::error::Tag version ($tag_version) does not match the version in MetadataEditor/main.inc.php ($plugin_version)."
+            exit 1
+          fi
+
+      - name: Build MetadataEditor.zip
+        run: zip -r MetadataEditor.zip MetadataEditor
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MetadataEditor.zip
+          generate_release_notes: true
