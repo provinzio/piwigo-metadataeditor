@@ -106,6 +106,154 @@ function metadataeditor_run_exiftool(array $args)
 }
 
 /**
+ * Runs exiftool once for a whole batch of files, passing all options and
+ * file paths through an exiftool argfile (-@). This avoids OS command line
+ * length limits and spawns a single process regardless of batch size.
+ *
+ * @param string[] $args  exiftool options (order is preserved)
+ * @param string[] $files absolute file paths, appended after the options
+ * @return array{success: bool, exit_code: int, stdout: string, stderr: string}
+ */
+function metadataeditor_run_exiftool_batch(array $args, array $files)
+{
+  $argfile = tempnam(sys_get_temp_dir(), 'me_args_');
+
+  if ($argfile === false)
+  {
+    return array(
+      'success'   => false,
+      'exit_code' => -1,
+      'stdout'    => '',
+      'stderr'    => 'Could not create a temporary argument file for exiftool.',
+    );
+  }
+
+  // One argument per line; exiftool argfiles need no quoting or escaping.
+  $lines = array_merge($args, $files);
+  $written = file_put_contents($argfile, implode("\n", $lines)."\n");
+
+  if ($written === false)
+  {
+    @unlink($argfile);
+    return array(
+      'success'   => false,
+      'exit_code' => -1,
+      'stdout'    => '',
+      'stderr'    => 'Could not write the temporary argument file for exiftool.',
+    );
+  }
+
+  // filename=UTF8 makes exiftool interpret paths as UTF-8 on Windows;
+  // it is a no-op on other platforms.
+  $result = metadataeditor_run_exiftool(array('-charset', 'filename=UTF8', '-@', $argfile));
+
+  @unlink($argfile);
+
+  return $result;
+}
+
+/**
+ * Extracts per-file error messages from exiftool's stderr output.
+ * exiftool reports one line per failed file: "Error: <message> - <path>".
+ *
+ * @param string $stderr
+ * @return array<string,string> map of normalized file path => error message
+ */
+function metadataeditor_parse_exiftool_errors($stderr)
+{
+  $errors = array();
+
+  foreach (preg_split('/\r?\n/', $stderr) as $line)
+  {
+    if (preg_match('/^Error:\s*(.+?)\s+-\s+(.+)$/', trim($line), $m))
+    {
+      $errors[metadataeditor_normalize_path($m[2])] = $m[1];
+    }
+  }
+
+  return $errors;
+}
+
+/**
+ * Normalizes a file path for comparison with exiftool output
+ * (exiftool always reports forward slashes, even on Windows).
+ *
+ * @param string $path
+ * @return string
+ */
+function metadataeditor_normalize_path($path)
+{
+  return str_replace('\\', '/', $path);
+}
+
+/**
+ * Parses the absolute date/time entered by the user. Accepts the
+ * datetime-local formats of the form as well as common manual notations.
+ *
+ * @param string $input
+ * @return DateTime|null null when the input cannot be parsed
+ */
+function metadataeditor_parse_absolute_date($input)
+{
+  $input = trim((string) $input);
+
+  if ($input === '')
+  {
+    return null;
+  }
+
+  $formats = array(
+    'Y-m-d\TH:i:s', // datetime-local with seconds
+    'Y-m-d\TH:i',   // datetime-local without seconds
+    'Y-m-d H:i:s',
+    'Y-m-d H:i',
+    'Y:m:d H:i:s',  // exiftool notation
+    'Y:m:d H:i',
+  );
+
+  foreach ($formats as $format)
+  {
+    $dt = DateTime::createFromFormat($format, $input);
+
+    if ($dt !== false)
+    {
+      $parse_state = DateTime::getLastErrors();
+
+      // PHP >= 8.2 returns false when there are no errors at all.
+      if ($parse_state === false
+          || (empty($parse_state['warning_count']) && empty($parse_state['error_count'])))
+      {
+        return $dt;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Returns a copy of $dt shifted by the requested amount.
+ *
+ * @param DateTime $dt
+ * @param string   $sign   '+' or '-'
+ * @param int      $amount positive amount
+ * @param string   $unit   "minutes"|"hours"|"days"
+ * @return DateTime
+ */
+function metadataeditor_shift_datetime($dt, $sign, $amount, $unit)
+{
+  if (!in_array($unit, array('minutes', 'hours', 'days'), true))
+  {
+    $unit = 'hours';
+  }
+
+  $shifted = clone $dt;
+  $shifted->modify(($sign === '-' ? '-' : '+').((int) $amount).' '.$unit);
+
+  return $shifted;
+}
+
+/**
  * Checks whether exiftool is reachable and returns its version string
  * (or an error message).
  *
@@ -162,43 +310,13 @@ function metadataeditor_build_offset($amount, $unit)
 }
 
 /**
- * Applies the requested metadata / timestamp changes to a collection of
- * image ids: writes to the original files via exiftool, then re-syncs
- * Piwigo's database from the (now updated) files using the core function
- * sync_metadata(), so there is a single source of truth.
+ * Builds the exiftool write arguments for the requested field changes.
  *
- * @param int[] $collection image ids
- * @param array $fields     ['title'=>?, 'description'=>?, 'author'=>?, 'keywords'=>?,
- *                            'date_mode'=>'none'|'absolute'|'relative',
- *                            'date_absolute'=>'YYYY-MM-DD HH:MM:SS',
- *                            'date_sign'=>'+'|'-', 'date_amount'=>int, 'date_unit'=>string,
- *                            'backup'=>bool]
- * @return array{updated: int[], errors: array<int,string>}
+ * @param array $fields see metadataeditor_apply_to_images()
+ * @return array{args: string[], has_text: bool, has_date: bool}
  */
-function metadataeditor_apply_to_images($collection, $fields)
+function metadataeditor_build_write_args($fields)
 {
-  $updated = array();
-  $errors = array();
-
-  if (empty($collection))
-  {
-    return array('updated' => $updated, 'errors' => $errors);
-  }
-
-  $query = '
-SELECT id, path
-  FROM '.IMAGES_TABLE.'
-  WHERE id IN ('.implode(',', array_map('intval', $collection)).')
-;';
-  $result = pwg_query($query);
-
-  $base_args = array('-overwrite_original');
-
-  if (!empty($fields['backup']))
-  {
-    $base_args = array(); // exiftool default behaviour: keep a "*_original" backup copy
-  }
-
   $text_args = array();
 
   if (isset($fields['title']) && $fields['title'] !== '')
@@ -221,18 +339,29 @@ SELECT id, path
 
   if (isset($fields['keywords']) && $fields['keywords'] !== '')
   {
-    // exiftool accepts a repeated -Keywords for multi-value IPTC/XMP keyword lists
+    // exiftool splits the comma separated value into a multi-value list
     $text_args[] = '-sep';
     $text_args[] = ',';
     $text_args[] = '-IPTC:Keywords='.$fields['keywords'];
     $text_args[] = '-XMP-dc:Subject='.$fields['keywords'];
   }
 
+  if (!empty($text_args))
+  {
+    // Make sure IPTC text with non-ASCII characters is stored as UTF-8.
+    array_unshift($text_args, '-IPTC:CodedCharacterSet=UTF8');
+  }
+
   $date_args = array();
 
   if (isset($fields['date_mode']) && $fields['date_mode'] === 'absolute' && !empty($fields['date_absolute']))
   {
-    $date_args[] = '-Time:All='.$fields['date_absolute'];
+    $dt = metadataeditor_parse_absolute_date($fields['date_absolute']);
+
+    if ($dt !== null)
+    {
+      $date_args[] = '-Time:All='.$dt->format('Y:m:d H:i:s');
+    }
   }
   elseif (isset($fields['date_mode']) && $fields['date_mode'] === 'relative' && !empty($fields['date_amount']))
   {
@@ -241,32 +370,293 @@ SELECT id, path
     $date_args[] = '-Time:All'.$operator.$offset;
   }
 
-  if (empty($text_args) && empty($date_args))
+  return array(
+    'args'     => array_merge($text_args, $date_args),
+    'has_text' => !empty($text_args),
+    'has_date' => !empty($date_args),
+  );
+}
+
+/**
+ * Loads id, path, file name and database creation date for a collection
+ * of image ids.
+ *
+ * @param int[] $collection
+ * @return array<int,array{id:int, path:string, file:string, date_creation:?string, filepath:string}>
+ */
+function metadataeditor_get_image_files($collection)
+{
+  $images = array();
+
+  if (empty($collection))
+  {
+    return $images;
+  }
+
+  $query = '
+SELECT id, path, file, date_creation
+  FROM '.IMAGES_TABLE.'
+  WHERE id IN ('.implode(',', array_map('intval', $collection)).')
+;';
+  $result = pwg_query($query);
+
+  while ($row = pwg_db_fetch_assoc($result))
+  {
+    $row['id'] = (int) $row['id'];
+    $row['filepath'] = PHPWG_ROOT_PATH.$row['path'];
+    $images[$row['id']] = $row;
+  }
+
+  return $images;
+}
+
+/**
+ * Reads the best available timestamp (DateTimeOriginal, falling back to
+ * CreateDate, then ModifyDate) from a list of files in a single exiftool
+ * call.
+ *
+ * @param string[] $filepaths
+ * @return array<string,?string> map of normalized path => "YYYY-MM-DD HH:MM:SS" or null
+ */
+function metadataeditor_read_file_timestamps(array $filepaths)
+{
+  $timestamps = array();
+
+  if (empty($filepaths))
+  {
+    return $timestamps;
+  }
+
+  foreach ($filepaths as $filepath)
+  {
+    $timestamps[metadataeditor_normalize_path($filepath)] = null;
+  }
+
+  $result = metadataeditor_run_exiftool_batch(
+    array('-j', '-fast', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', '-d', '%Y-%m-%d %H:%M:%S'),
+    $filepaths
+  );
+
+  if ($result['stdout'] === '')
+  {
+    return $timestamps;
+  }
+
+  $decoded = json_decode($result['stdout'], true);
+
+  if (!is_array($decoded))
+  {
+    return $timestamps;
+  }
+
+  foreach ($decoded as $entry)
+  {
+    if (!isset($entry['SourceFile']))
+    {
+      continue;
+    }
+
+    $key = metadataeditor_normalize_path($entry['SourceFile']);
+    $value = null;
+
+    foreach (array('DateTimeOriginal', 'CreateDate', 'ModifyDate') as $tag)
+    {
+      if (!empty($entry[$tag]))
+      {
+        $value = substr($entry[$tag], 0, 19);
+        break;
+      }
+    }
+
+    $timestamps[$key] = $value;
+  }
+
+  return $timestamps;
+}
+
+/**
+ * Computes what would change without writing anything: for every image of
+ * the collection, the current timestamp (file first, database as fallback)
+ * and the timestamp after the requested change.
+ *
+ * @param int[] $collection image ids
+ * @param array $fields     see metadataeditor_apply_to_images()
+ * @return array{rows: array<int,array{id:int, file:string, old:?string, new:?string}>, errors: array<int,string>}
+ */
+function metadataeditor_preview($collection, $fields)
+{
+  $rows = array();
+  $errors = array();
+
+  $images = metadataeditor_get_image_files($collection);
+  $date_mode = isset($fields['date_mode']) ? $fields['date_mode'] : 'none';
+
+  $file_timestamps = array();
+
+  if ($date_mode !== 'none')
+  {
+    $existing = array();
+
+    foreach ($images as $image)
+    {
+      if (is_file($image['filepath']))
+      {
+        $existing[] = $image['filepath'];
+      }
+    }
+
+    $file_timestamps = metadataeditor_read_file_timestamps($existing);
+  }
+
+  $absolute = null;
+
+  if ($date_mode === 'absolute')
+  {
+    $absolute = metadataeditor_parse_absolute_date($fields['date_absolute']);
+  }
+
+  foreach ($images as $image)
+  {
+    if (!is_file($image['filepath']))
+    {
+      $errors[$image['id']] = l10n('File not found or not writable').' ('.$image['path'].')';
+      continue;
+    }
+
+    $key = metadataeditor_normalize_path($image['filepath']);
+    $old = isset($file_timestamps[$key]) ? $file_timestamps[$key] : null;
+
+    // Fall back to the database creation date when the file itself has no timestamp.
+    if ($old === null && !empty($image['date_creation']))
+    {
+      $old = $image['date_creation'];
+    }
+
+    $new = null;
+
+    if ($date_mode === 'absolute' && $absolute !== null)
+    {
+      $new = $absolute->format('Y-m-d H:i:s');
+    }
+    elseif ($date_mode === 'relative' && $old !== null)
+    {
+      $old_dt = DateTime::createFromFormat('Y-m-d H:i:s', strlen($old) === 16 ? $old.':00' : $old);
+
+      if ($old_dt !== false)
+      {
+        $new = metadataeditor_shift_datetime(
+          $old_dt,
+          $fields['date_sign'],
+          $fields['date_amount'],
+          $fields['date_unit']
+        )->format('Y-m-d H:i:s');
+      }
+    }
+
+    $rows[] = array(
+      'id'   => $image['id'],
+      'file' => $image['file'],
+      'old'  => $old,
+      'new'  => $new,
+    );
+  }
+
+  return array('rows' => $rows, 'errors' => $errors);
+}
+
+/**
+ * Applies the requested metadata / timestamp changes to a collection of
+ * image ids: writes to the original files via a single exiftool batch
+ * call, then re-syncs Piwigo's database from the (now updated) files
+ * using the core function sync_metadata(), so there is a single source
+ * of truth.
+ *
+ * @param int[] $collection image ids
+ * @param array $fields     ['title'=>?, 'description'=>?, 'author'=>?, 'keywords'=>?,
+ *                            'date_mode'=>'none'|'absolute'|'relative',
+ *                            'date_absolute'=>string, 'date_sign'=>'+'|'-',
+ *                            'date_amount'=>int, 'date_unit'=>string,
+ *                            'backup'=>bool]
+ * @return array{updated: int[], errors: array<int,string>}
+ */
+function metadataeditor_apply_to_images($collection, $fields)
+{
+  $updated = array();
+  $errors = array();
+
+  $write = metadataeditor_build_write_args($fields);
+
+  if (empty($write['args']))
   {
     return array('updated' => $updated, 'errors' => $errors);
   }
 
-  while ($row = pwg_db_fetch_assoc($result))
+  $images = metadataeditor_get_image_files($collection);
+  $writable = array();
+
+  foreach ($images as $image)
   {
-    $filepath = PHPWG_ROOT_PATH.$row['path'];
-
-    if (!is_file($filepath) || !is_writable($filepath))
+    if (!is_file($image['filepath']) || !is_writable($image['filepath']))
     {
-      $errors[$row['id']] = l10n('File not found or not writable').' ('.$row['path'].')';
+      $errors[$image['id']] = l10n('File not found or not writable').' ('.$image['path'].')';
       continue;
     }
 
-    $args = array_merge($base_args, $text_args, $date_args, array($filepath));
-    $exif_result = metadataeditor_run_exiftool($args);
+    $writable[$image['id']] = $image['filepath'];
+  }
 
-    if (!$exif_result['success'])
+  if (empty($writable))
+  {
+    return array('updated' => $updated, 'errors' => $errors);
+  }
+
+  $base_args = empty($fields['backup'])
+    ? array('-overwrite_original')
+    : array(); // exiftool default behaviour: keep a "*_original" backup copy
+
+  $result = metadataeditor_run_exiftool_batch(
+    array_merge($base_args, $write['args']),
+    array_values($writable)
+  );
+
+  if ($result['exit_code'] === -1)
+  {
+    // exiftool did not start at all: report the same error for every file
+    foreach (array_keys($writable) as $image_id)
     {
-      $detail = $exif_result['stderr'] !== '' ? $exif_result['stderr'] : $exif_result['stdout'];
-      $errors[$row['id']] = $detail;
-      continue;
+      $errors[$image_id] = $result['stderr'];
     }
 
-    $updated[] = (int) $row['id'];
+    return array('updated' => $updated, 'errors' => $errors);
+  }
+
+  $file_errors = metadataeditor_parse_exiftool_errors($result['stderr']);
+
+  foreach ($writable as $image_id => $filepath)
+  {
+    $key = metadataeditor_normalize_path($filepath);
+
+    if (isset($file_errors[$key]))
+    {
+      $errors[$image_id] = $file_errors[$key];
+    }
+    else
+    {
+      $updated[] = $image_id;
+    }
+  }
+
+  // exiftool failed but reported nothing per file: surface the global error
+  if (!$result['success'] && empty($file_errors))
+  {
+    $detail = $result['stderr'] !== '' ? $result['stderr'] : $result['stdout'];
+
+    foreach ($updated as $image_id)
+    {
+      $errors[$image_id] = $detail;
+    }
+
+    $updated = array();
   }
 
   if (!empty($updated))

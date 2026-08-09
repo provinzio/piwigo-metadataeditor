@@ -45,4 +45,16 @@ $lang['Minutes'] = 'Minutes';
 $lang['Hours'] = 'Hours';
 $lang['Days'] = 'Days';
 
+$lang['Invalid timestamp mode'] = 'Invalid timestamp mode';
+$lang['Please enter a valid date and time for the fixed timestamp'] = 'Please enter a valid date and time for the fixed timestamp';
+$lang['Please enter a positive amount for the relative time shift'] = 'Please enter a positive amount for the relative time shift';
+$lang['Nothing to do: no field was filled in and the timestamp is unchanged'] = 'Nothing to do: no field was filled in and the timestamp is unchanged';
+$lang['... and %d more photo(s)'] = '... and %d more photo(s)';
+$lang['Preview only - no file has been modified. Uncheck "Preview only" and submit again to apply the changes to %d photo(s).'] = 'Preview only - no file has been modified. Uncheck "Preview only" and submit again to apply the changes to %d photo(s).';
+$lang['Fields to be written on every selected photo: %s'] = 'Fields to be written on every selected photo: %s';
+$lang['no timestamp found'] = 'no timestamp found';
+$lang['unchanged (no base timestamp)'] = 'unchanged (no base timestamp)';
+$lang['Preview only (no file is modified)'] = 'Preview only (no file is modified)';
+$lang['Shows the resulting timestamp for every photo before anything is written.'] = 'Shows the resulting timestamp for every photo before anything is written.';
+
 ?>

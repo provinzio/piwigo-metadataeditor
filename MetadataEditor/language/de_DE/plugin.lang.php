@@ -45,4 +45,16 @@ $lang['Minutes'] = 'Minuten';
 $lang['Hours'] = 'Stunden';
 $lang['Days'] = 'Tage';
 
+$lang['Invalid timestamp mode'] = 'Ungültiger Zeitstempel-Modus';
+$lang['Please enter a valid date and time for the fixed timestamp'] = 'Bitte ein gültiges Datum mit Uhrzeit für den festen Zeitstempel angeben';
+$lang['Please enter a positive amount for the relative time shift'] = 'Bitte einen positiven Wert für die relative Zeitverschiebung angeben';
+$lang['Nothing to do: no field was filled in and the timestamp is unchanged'] = 'Nichts zu tun: Kein Feld wurde ausgefüllt und der Zeitstempel bleibt unverändert';
+$lang['... and %d more photo(s)'] = '... und %d weitere Foto(s)';
+$lang['Preview only - no file has been modified. Uncheck "Preview only" and submit again to apply the changes to %d photo(s).'] = 'Nur Vorschau - keine Datei wurde verändert. "Nur Vorschau" abwählen und erneut absenden, um die Änderungen auf %d Foto(s) anzuwenden.';
+$lang['Fields to be written on every selected photo: %s'] = 'Felder, die bei jedem ausgewählten Foto geschrieben werden: %s';
+$lang['no timestamp found'] = 'kein Zeitstempel gefunden';
+$lang['unchanged (no base timestamp)'] = 'unverändert (kein Ausgangs-Zeitstempel)';
+$lang['Preview only (no file is modified)'] = 'Nur Vorschau (keine Datei wird verändert)';
+$lang['Shows the resulting timestamp for every photo before anything is written.'] = 'Zeigt für jedes Foto den resultierenden Zeitstempel an, bevor etwas geschrieben wird.';
+
 ?>
