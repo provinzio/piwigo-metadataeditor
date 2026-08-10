@@ -156,22 +156,45 @@ function metadataeditor_run_exiftool_batch(array $args, array $files)
  * Extracts per-file error messages from exiftool's stderr output.
  * exiftool reports one line per failed file: "Error: <message> - <path>".
  *
- * @param string $stderr
- * @return array<string,string> map of normalized file path => error message
+ * Error lines are attributed to a known input file only when their path
+ * matches one of $known_paths (already normalized). Any "Error:" line that
+ * cannot be tied to an input file is returned separately as "unmatched"
+ * so the caller can surface it as a batch-level failure instead of
+ * silently discarding it (fail-safe: never report a truncated write as a
+ * success).
+ *
+ * @param string   $stderr
+ * @param string[] $known_paths normalized paths of the files being written
+ * @return array{by_path: array<string,string>, unmatched: string[]}
  */
-function metadataeditor_parse_exiftool_errors($stderr)
+function metadataeditor_parse_exiftool_errors($stderr, array $known_paths = array())
 {
-  $errors = array();
+  $by_path = array();
+  $unmatched = array();
+  $known = array_flip($known_paths);
 
-  foreach (preg_split('/\r?\n/', $stderr) as $line)
+  foreach (preg_split('/\r?\n/', (string) $stderr) as $line)
   {
-    if (preg_match('/^Error:\s*(.+?)\s+-\s+(.+)$/', trim($line), $m))
+    $line = trim($line);
+
+    if (!preg_match('/^Error:\s*(.+?)\s+-\s+(.+)$/', $line, $m))
     {
-      $errors[metadataeditor_normalize_path($m[2])] = $m[1];
+      continue;
+    }
+
+    $path = metadataeditor_normalize_path($m[2]);
+
+    if (empty($known) || isset($known[$path]))
+    {
+      $by_path[$path] = $m[1];
+    }
+    else
+    {
+      $unmatched[] = $line;
     }
   }
 
-  return $errors;
+  return array('by_path' => $by_path, 'unmatched' => $unmatched);
 }
 
 /**
@@ -339,11 +362,33 @@ function metadataeditor_build_write_args($fields)
 
   if (isset($fields['keywords']) && $fields['keywords'] !== '')
   {
-    // exiftool splits the comma separated value into a multi-value list
-    $text_args[] = '-sep';
-    $text_args[] = ',';
-    $text_args[] = '-IPTC:Keywords='.$fields['keywords'];
-    $text_args[] = '-XMP-dc:Subject='.$fields['keywords'];
+    // Split into individual keywords in PHP and assign one value at a time
+    // (clearing the list first). We deliberately do NOT use exiftool's global
+    // "-sep ," option: being global, it would also split a comma inside the
+    // author field ("Doe, Jane" -> two creators).
+    $keywords = array();
+
+    foreach (explode(',', $fields['keywords']) as $keyword)
+    {
+      $keyword = trim($keyword);
+
+      if ($keyword !== '')
+      {
+        $keywords[] = $keyword;
+      }
+    }
+
+    if (!empty($keywords))
+    {
+      $text_args[] = '-IPTC:Keywords=';   // clear the existing list first
+      $text_args[] = '-XMP-dc:Subject=';
+
+      foreach ($keywords as $keyword)
+      {
+        $text_args[] = '-IPTC:Keywords='.$keyword;
+        $text_args[] = '-XMP-dc:Subject='.$keyword;
+      }
+    }
   }
 
   if (!empty($text_args))
@@ -354,20 +399,25 @@ function metadataeditor_build_write_args($fields)
 
   $date_args = array();
 
+  // We write the three standard capture dates (DateTimeOriginal, CreateDate,
+  // ModifyDate) via the "AllDates" shortcut. Using "Time:All" instead would,
+  // for an absolute assignment, create dozens of unrelated GPS/IPTC/XMP date
+  // tags (with fabricated timezones); AllDates keeps the change scoped to the
+  // capture date that Piwigo actually reads.
   if (isset($fields['date_mode']) && $fields['date_mode'] === 'absolute' && !empty($fields['date_absolute']))
   {
     $dt = metadataeditor_parse_absolute_date($fields['date_absolute']);
 
     if ($dt !== null)
     {
-      $date_args[] = '-Time:All='.$dt->format('Y:m:d H:i:s');
+      $date_args[] = '-AllDates='.$dt->format('Y:m:d H:i:s');
     }
   }
   elseif (isset($fields['date_mode']) && $fields['date_mode'] === 'relative' && !empty($fields['date_amount']))
   {
     $offset = metadataeditor_build_offset($fields['date_amount'], $fields['date_unit']);
     $operator = ($fields['date_sign'] === '-') ? '-=' : '+=';
-    $date_args[] = '-Time:All'.$operator.$offset;
+    $date_args[] = '-AllDates'.$operator.$offset;
   }
 
   return array(
@@ -630,12 +680,18 @@ function metadataeditor_apply_to_images($collection, $fields)
     return array('updated' => $updated, 'errors' => $errors);
   }
 
-  $file_errors = metadataeditor_parse_exiftool_errors($result['stderr']);
+  $normalized = array();
 
   foreach ($writable as $image_id => $filepath)
   {
-    $key = metadataeditor_normalize_path($filepath);
+    $normalized[$image_id] = metadataeditor_normalize_path($filepath);
+  }
 
+  $parsed = metadataeditor_parse_exiftool_errors($result['stderr'], array_values($normalized));
+  $file_errors = $parsed['by_path'];
+
+  foreach ($normalized as $image_id => $key)
+  {
     if (isset($file_errors[$key]))
     {
       $errors[$image_id] = $file_errors[$key];
@@ -646,8 +702,24 @@ function metadataeditor_apply_to_images($collection, $fields)
     }
   }
 
+  // exiftool reported an error we cannot attribute to a specific input file.
+  // We must not claim the remaining files succeeded, since the failure may
+  // have truncated their write: fail the whole batch and surface the detail.
+  if (!empty($parsed['unmatched']))
+  {
+    $updated = array();
+
+    foreach (array_keys($writable) as $image_id)
+    {
+      if (!isset($errors[$image_id]))
+      {
+        $errors[$image_id] = implode('; ', $parsed['unmatched']);
+      }
+    }
+  }
+
   // exiftool failed but reported nothing per file: surface the global error
-  if (!$result['success'] && empty($file_errors))
+  if (!$result['success'] && empty($file_errors) && empty($parsed['unmatched']))
   {
     $detail = $result['stderr'] !== '' ? $result['stderr'] : $result['stdout'];
 

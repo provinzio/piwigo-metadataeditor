@@ -53,7 +53,7 @@
       </select>
     </p>
 
-    <p class="ME_hint">{'The timestamp is applied to all date/time fields of the file (EXIF, IPTC, XMP) and then re-synchronized into the Piwigo database.'|@translate}</p>
+    <p class="ME_hint">{'The change is applied to the capture dates of the file (DateTimeOriginal, CreateDate, ModifyDate) and then re-synchronized into the Piwigo database.'|@translate}</p>
   </fieldset>
 
   <fieldset>

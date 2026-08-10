@@ -37,7 +37,7 @@ $lang['Timestamp'] = 'Zeitstempel';
 $lang['Do not change timestamp'] = 'Zeitstempel nicht ändern';
 $lang['Set to a fixed date/time'] = 'Auf festes Datum/Uhrzeit setzen';
 $lang['Shift relative to the current timestamp'] = 'Relativ zum aktuellen Zeitstempel verschieben';
-$lang['The timestamp is applied to all date/time fields of the file (EXIF, IPTC, XMP) and then re-synchronized into the Piwigo database.'] = 'Der Zeitstempel wird auf alle Datum/Zeit-Felder der Datei angewendet (EXIF, IPTC, XMP) und anschließend mit der Piwigo-Datenbank synchronisiert.';
+$lang['The change is applied to the capture dates of the file (DateTimeOriginal, CreateDate, ModifyDate) and then re-synchronized into the Piwigo database.'] = 'Die Änderung wird auf die Aufnahmedaten der Datei angewendet (DateTimeOriginal, CreateDate, ModifyDate) und anschließend mit der Piwigo-Datenbank synchronisiert.';
 $lang['Options'] = 'Optionen';
 $lang['Keep a backup copy of the original file (*_original)'] = 'Sicherungskopie der Originaldatei behalten (*_original)';
 

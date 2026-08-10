@@ -13,7 +13,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Batch Manager action "Edit metadata" for any selection (caddie, album,
   search result, last import, …).
 - Timestamp editing: set a fixed date/time or shift relative to the current
-  value (± minutes / hours / days) via exiftool `-Time:All`.
+  value (± minutes / hours / days), applied to the capture dates
+  (DateTimeOriginal, CreateDate, ModifyDate) via exiftool `-AllDates`.
 - Text metadata: title, description, author and comma-separated keywords,
   written to IPTC and XMP (UTF-8).
 - Preview (dry run) mode, enabled by default: shows `old → new` per photo
