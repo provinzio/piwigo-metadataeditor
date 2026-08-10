@@ -8,6 +8,10 @@
   </div>
 {/if}
 
+<p class="ME_hint">
+  {'Metadata Editor uses the Piwigo database as the source of truth: changes are saved in Piwigo first and then written back into the original files with exiftool. No Piwigo synchronization option needs to be enabled.'|@translate}
+</p>
+
 <form method="post" action="{$F_ACTION}">
   <fieldset>
     <legend>{'exiftool'|@translate}</legend>
@@ -23,32 +27,8 @@
     </p>
   </fieldset>
 
-  <fieldset>
-    <legend>{'Defaults'|@translate}</legend>
-    <label>
-      <input type="checkbox" name="backup_default" value="1" {if $ME_backup_default}checked="checked"{/if}>
-      {'Pre-check "keep a backup copy" in the Batch Manager form by default'|@translate}
-    </label>
-  </fieldset>
-
   <p>
     <input type="hidden" name="pwg_token" value="{$PWG_TOKEN}">
     <input class="submit" type="submit" name="me_save_settings" value="{'Save Settings'|@translate}">
   </p>
 </form>
-
-<fieldset>
-  <legend>{'IPTC synchronization'|@translate}</legend>
-
-  {if $ME_use_iptc}
-    <p class="infos">{'IPTC synchronization is enabled: title, description, author and keywords written by Metadata Editor will be imported into the Piwigo database.'|@translate}</p>
-  {else}
-    <p class="errors">{'IPTC synchronization is currently disabled in Piwigo. Metadata Editor will still write title, description, author and keywords to the files, but Piwigo will not import them into the database until this is enabled.'|@translate}</p>
-    <form method="post" action="{$F_ACTION}">
-      <input type="hidden" name="pwg_token" value="{$PWG_TOKEN}">
-      <input class="submit" type="submit" name="me_enable_iptc" value="{'Enable IPTC synchronization'|@translate}">
-    </form>
-  {/if}
-
-  <p class="ME_hint">{'Timestamps are read from EXIF by default and always sync into Piwigo, independently of this setting.'|@translate}</p>
-</fieldset>

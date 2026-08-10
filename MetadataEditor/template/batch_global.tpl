@@ -1,5 +1,7 @@
 <!-- Metadata Editor : Batch Manager global action -->
 <div id="metadataeditorBox">
+  <p class="ME_hint">{'Changes are written to the Piwigo database first (the source of truth) and then back into the original files. They are applied immediately.'|@translate}</p>
+
   <fieldset>
     <legend>{'Metadata fields'|@translate}</legend>
     <p class="ME_hint">{'Leave a field empty to keep it unchanged for all selected photos.'|@translate}</p>
@@ -53,26 +55,7 @@
       </select>
     </p>
 
-    <p class="ME_hint">{'The change is applied to the capture dates of the file (DateTimeOriginal, CreateDate, ModifyDate) and then re-synchronized into the Piwigo database.'|@translate}</p>
-  </fieldset>
-
-  <fieldset>
-    <legend>{'Options'|@translate}</legend>
-
-    <p>
-      <label>
-        <input type="checkbox" name="me_preview" value="1"{if $ME_values.preview} checked="checked"{/if}>
-        {'Preview only (no file is modified)'|@translate}
-      </label>
-      <span class="ME_hint">{'Shows the resulting timestamp for every photo before anything is written.'|@translate}</span>
-    </p>
-
-    <p>
-      <label>
-        <input type="checkbox" name="me_backup" value="1"{if $ME_values.backup} checked="checked"{/if}>
-        {'Keep a backup copy of the original file (*_original)'|@translate}
-      </label>
-    </p>
+    <p class="ME_hint">{'The relative shift starts from the capture date stored in Piwigo. The new date is saved in Piwigo and written to the capture dates of the file (DateTimeOriginal, CreateDate, ModifyDate).'|@translate}</p>
   </fieldset>
 </div>
 

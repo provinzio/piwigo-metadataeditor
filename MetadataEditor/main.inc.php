@@ -1,8 +1,8 @@
 <?php
 /*
 Plugin Name: Metadata Editor
-Version: 1.0.0
-Description: Edit EXIF/IPTC metadata and timestamps of selected photos directly from the Batch Manager (caddie & other selections), including relative time shifting. Changes are written to the original files via exiftool and synced back into the Piwigo database.
+Version: 2.0.0
+Description: Edit metadata and timestamps of selected photos directly from the Batch Manager (caddie & other selections), including relative time shifting. Piwigo is the source of truth: changes are saved in the Piwigo database first and then written back into the original files via exiftool.
 Plugin URI: https://github.com/provinzio/piwigo-metadataeditor
 Author: Carsten Docktor
 Author URI: https://github.com/provinzio
@@ -23,7 +23,7 @@ if (!defined('PHPWG_ROOT_PATH'))
 
 define('METADATAEDITOR_ID', basename(dirname(__FILE__)));
 define('METADATAEDITOR_PATH', PHPWG_PLUGINS_PATH.METADATAEDITOR_ID.'/');
-define('METADATAEDITOR_VERSION', '1.0.0');
+define('METADATAEDITOR_VERSION', '2.0.0');
 
 load_language('plugin.lang', METADATAEDITOR_PATH);
 

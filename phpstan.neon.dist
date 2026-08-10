@@ -11,5 +11,5 @@ parameters:
   ignoreErrors:
     # Piwigo core file, present only inside a real Piwigo installation.
     - identifier: includeOnce.fileNotFound
-      message: '#functions_metadata\.php#'
+      message: '#admin/include/functions\.php#'
       path: MetadataEditor/include/functions.inc.php

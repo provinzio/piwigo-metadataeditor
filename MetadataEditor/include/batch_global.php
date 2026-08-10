@@ -8,7 +8,7 @@ if (!defined('PHPWG_ROOT_PATH'))
 add_event_handler('loc_end_element_set_global', 'metadataeditor_batch_global');
 add_event_handler('element_set_global_action', 'metadataeditor_batch_global_submit', EVENT_HANDLER_PRIORITY_NEUTRAL, 2);
 
-/** Maximum number of per-photo lines shown in preview / error output. */
+/** Maximum number of per-photo lines shown in the result output. */
 define('METADATAEDITOR_MAX_REPORT_LINES', 50);
 
 /**
@@ -19,8 +19,6 @@ define('METADATAEDITOR_MAX_REPORT_LINES', 50);
 function metadataeditor_batch_global()
 {
   global $template, $page;
-
-  $conf_plugin = metadataeditor_get_conf();
 
   $template->set_filename('ME_batch_global', METADATAEDITOR_PATH.'template/batch_global.tpl');
 
@@ -40,12 +38,10 @@ function metadataeditor_batch_global()
     'date_sign'     => '+',
     'date_amount'   => 1,
     'date_unit'     => 'hours',
-    'backup'        => !empty($conf_plugin['backup_default']),
-    'preview'       => true,
   );
 
-  // After a preview run or a validation error the submitted values are
-  // kept, so the user does not have to fill in the form again.
+  // After a validation error the submitted values are kept, so the user does
+  // not have to fill in the form again.
   $values = isset($page['metadataeditor_form_values'])
     ? array_merge($defaults, $page['metadataeditor_form_values'])
     : $defaults;
@@ -111,8 +107,6 @@ function metadataeditor_read_form_fields()
     'date_unit'     => (isset($_POST['me_date_unit'])
                         && in_array($_POST['me_date_unit'], array('minutes', 'hours', 'days'), true))
                         ? $_POST['me_date_unit'] : 'hours',
-    'backup'        => isset($_POST['me_backup']),
-    'preview'       => isset($_POST['me_preview']),
   );
 }
 
@@ -189,43 +183,28 @@ function metadataeditor_batch_global_submit($action, $collection)
     return;
   }
 
-  if ($fields['preview'])
-  {
-    metadataeditor_report_preview($collection, $fields);
-    $page['metadataeditor_form_values'] = $fields;
-    return;
-  }
-
   $result = metadataeditor_apply_to_images($collection, $fields);
 
   if (!empty($result['updated']))
   {
     $page['infos'][] = l10n('%d photo(s) updated by Metadata Editor', count($result['updated']));
-
-    $wrote_text_fields = ($fields['title'] !== '' || $fields['description'] !== ''
-      || $fields['author'] !== '' || $fields['keywords'] !== '');
-
-    global $conf;
-    if ($wrote_text_fields && empty($conf['use_iptc']))
-    {
-      $page['warnings'][] = l10n('Title, description, author and keywords were written to the files, but Piwigo will not import them into the database until "Use IPTC data during synchronization" is enabled in Metadata Editor settings.');
-    }
   }
+
+  // File-sync problems: the Piwigo database was updated, but the original
+  // file could not be written. Reported as warnings, not hard errors.
+  metadataeditor_report_lines(
+    $page['warnings'],
+    $result['warnings'],
+    l10n('Photo #%d: database updated, but the file could not be written: %s')
+  );
 
   if (!empty($result['errors']))
   {
-    $shown = 0;
-
-    foreach ($result['errors'] as $image_id => $message)
-    {
-      if (++$shown > METADATAEDITOR_MAX_REPORT_LINES)
-      {
-        $page['errors'][] = l10n('... and %d more photo(s)', count($result['errors']) - METADATAEDITOR_MAX_REPORT_LINES);
-        break;
-      }
-
-      $page['errors'][] = l10n('Photo #%d could not be updated: %s', $image_id, htmlspecialchars($message));
-    }
+    metadataeditor_report_lines(
+      $page['errors'],
+      $result['errors'],
+      l10n('Photo #%d could not be updated: %s')
+    );
 
     // errors happened: keep the form values so the user can retry
     $page['metadataeditor_form_values'] = $fields;
@@ -233,57 +212,30 @@ function metadataeditor_batch_global_submit($action, $collection)
 }
 
 /**
- * Runs the dry-run preview and pushes the "old -> new" report into the
- * page messages, without modifying any file.
+ * Appends per-photo report lines (capped at METADATAEDITOR_MAX_REPORT_LINES)
+ * to a page message bucket.
  *
- * @param int[] $collection
- * @param array $fields
+ * @param array               $bucket   $page['errors'] / $page['warnings'] (by reference)
+ * @param array<int,string>   $messages image_id => message
+ * @param string              $format   l10n format with %d (id) and %s (message)
  */
-function metadataeditor_report_preview($collection, $fields)
+function metadataeditor_report_lines(&$bucket, $messages, $format)
 {
-  global $page;
-
-  $preview = metadataeditor_preview($collection, $fields);
-
-  $page['infos'][] = l10n('Preview only - no file has been modified. Uncheck "Preview only" and submit again to apply the changes to %d photo(s).', count($preview['rows']));
-
-  $text_fields = array();
-
-  foreach (array('title' => l10n('Title'), 'description' => l10n('Description'),
-                 'author' => l10n('Author'), 'keywords' => l10n('Keywords')) as $key => $label)
+  if (!is_array($bucket))
   {
-    if ($fields[$key] !== '')
+    $bucket = array();
+  }
+
+  $shown = 0;
+
+  foreach ($messages as $image_id => $message)
+  {
+    if (++$shown > METADATAEDITOR_MAX_REPORT_LINES)
     {
-      $text_fields[] = $label.': "'.htmlspecialchars($fields[$key]).'"';
+      $bucket[] = l10n('... and %d more photo(s)', count($messages) - METADATAEDITOR_MAX_REPORT_LINES);
+      break;
     }
-  }
 
-  if (!empty($text_fields))
-  {
-    $page['infos'][] = l10n('Fields to be written on every selected photo: %s', implode(', ', $text_fields));
-  }
-
-  if ($fields['date_mode'] !== 'none')
-  {
-    $shown = 0;
-
-    foreach ($preview['rows'] as $row)
-    {
-      if (++$shown > METADATAEDITOR_MAX_REPORT_LINES)
-      {
-        $page['infos'][] = l10n('... and %d more photo(s)', count($preview['rows']) - METADATAEDITOR_MAX_REPORT_LINES);
-        break;
-      }
-
-      $old = ($row['old'] !== null) ? htmlspecialchars($row['old']) : l10n('no timestamp found');
-      $new = ($row['new'] !== null) ? htmlspecialchars($row['new']) : l10n('unchanged (no base timestamp)');
-
-      $page['infos'][] = htmlspecialchars($row['file']).': '.$old.' &rarr; '.$new;
-    }
-  }
-
-  foreach ($preview['errors'] as $image_id => $message)
-  {
-    $page['warnings'][] = l10n('Photo #%d could not be updated: %s', $image_id, htmlspecialchars($message));
+    $bucket[] = sprintf($format, (int) $image_id, htmlspecialchars($message));
   }
 }

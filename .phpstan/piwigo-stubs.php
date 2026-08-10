@@ -94,10 +94,23 @@ function get_pwg_token() { return ''; }
 function get_root_url($with_scheme = false) { return ''; }
 
 /**
- * @param int[] $ids
+ * @param string $s
+ * @return string
+ */
+function pwg_db_real_escape_string($s) { return ''; }
+
+/**
+ * @param string $tag_name
+ * @return int
+ */
+function tag_id_from_tag_name($tag_name) { return 0; }
+
+/**
+ * @param int[] $tags
+ * @param int   $image_id
  * @return void
  */
-function sync_metadata($ids) {}
+function set_tags($tags, $image_id) {}
 
 /**
  * @param bool $full

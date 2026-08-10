@@ -8,8 +8,7 @@ if (!defined('PHPWG_ROOT_PATH'))
 class MetadataEditor_maintain extends PluginMaintain
 {
   private $default_conf = array(
-    'exiftool_path'  => 'exiftool',
-    'backup_default' => false,
+    'exiftool_path' => 'exiftool',
   );
 
   function install($plugin_version, &$errors = array())
