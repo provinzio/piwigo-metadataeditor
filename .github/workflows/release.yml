@@ -13,10 +13,11 @@ jobs:
     name: Build plugin zip and create release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check that the plugin version matches the tag
         run: |
+          set -euo pipefail
           tag_version="${GITHUB_REF_NAME#v}"
           plugin_version=$(sed -n 's/^Version: \(.*\)$/\1/p' MetadataEditor/main.inc.php | tr -d '[:space:]')
           echo "tag: $tag_version / main.inc.php: $plugin_version"
@@ -25,11 +26,16 @@ jobs:
             exit 1
           fi
 
+      - name: Bundle license and changelog with the plugin
+        run: |
+          set -euo pipefail
+          cp LICENSE CHANGELOG.md README.md MetadataEditor/
+
       - name: Build MetadataEditor.zip
         run: zip -r MetadataEditor.zip MetadataEditor
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: MetadataEditor.zip
           generate_release_notes: true

@@ -60,6 +60,39 @@ function metadataeditor_batch_global()
 }
 
 /**
+ * Sanitizes a free-text field coming from the form.
+ *
+ * Control characters — above all CR/LF — are stripped: exiftool argfiles
+ * are line-based, so a newline embedded in a value would otherwise split
+ * it into extra lines and let a value like "-o /webroot/shell.php" inject
+ * additional exiftool options (argument injection). Removing line breaks
+ * and other control characters closes that vector completely; values with
+ * spaces, leading "-", "#" or "=" are harmless once they cannot start
+ * their own argfile line.
+ *
+ * @param string $key POST field name
+ * @return string
+ */
+function metadataeditor_read_text($key)
+{
+  if (!isset($_POST[$key]) || !is_string($_POST[$key]))
+  {
+    return '';
+  }
+
+  // Drop all C0 control characters (incl. CR, LF, TAB) and DEL.
+  $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $_POST[$key]);
+
+  // preg_replace returns null on invalid UTF-8; fall back to a byte-wise strip.
+  if ($value === null)
+  {
+    $value = preg_replace('/[\x00-\x1F\x7F]/', '', $_POST[$key]);
+  }
+
+  return trim((string) $value);
+}
+
+/**
  * Reads the plugin fields from the submitted Batch Manager form.
  *
  * @return array
@@ -67,10 +100,10 @@ function metadataeditor_batch_global()
 function metadataeditor_read_form_fields()
 {
   return array(
-    'title'         => isset($_POST['me_title']) ? trim($_POST['me_title']) : '',
-    'description'   => isset($_POST['me_description']) ? trim($_POST['me_description']) : '',
-    'author'        => isset($_POST['me_author']) ? trim($_POST['me_author']) : '',
-    'keywords'      => isset($_POST['me_keywords']) ? trim($_POST['me_keywords']) : '',
+    'title'         => metadataeditor_read_text('me_title'),
+    'description'   => metadataeditor_read_text('me_description'),
+    'author'        => metadataeditor_read_text('me_author'),
+    'keywords'      => metadataeditor_read_text('me_keywords'),
     'date_mode'     => isset($_POST['me_date_mode']) ? $_POST['me_date_mode'] : 'none',
     'date_absolute' => isset($_POST['me_date_absolute']) ? trim($_POST['me_date_absolute']) : '',
     'date_sign'     => (isset($_POST['me_date_sign']) && $_POST['me_date_sign'] === '-') ? '-' : '+',
@@ -242,8 +275,8 @@ function metadataeditor_report_preview($collection, $fields)
         break;
       }
 
-      $old = ($row['old'] !== null) ? $row['old'] : l10n('no timestamp found');
-      $new = ($row['new'] !== null) ? $row['new'] : l10n('unchanged (no base timestamp)');
+      $old = ($row['old'] !== null) ? htmlspecialchars($row['old']) : l10n('no timestamp found');
+      $new = ($row['new'] !== null) ? htmlspecialchars($row['new']) : l10n('unchanged (no base timestamp)');
 
       $page['infos'][] = htmlspecialchars($row['file']).': '.$old.' &rarr; '.$new;
     }

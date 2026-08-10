@@ -26,3 +26,6 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Settings page: exiftool path with connection test, backup default,
   one-click IPTC synchronization switch.
 - Languages: English (en_UK), German (de_DE).
+
+[Unreleased]: https://github.com/provinzio/piwigo-metadataeditor/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/provinzio/piwigo-metadataeditor/releases/tag/v1.0.0

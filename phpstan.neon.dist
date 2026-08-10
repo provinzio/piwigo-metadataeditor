@@ -1,0 +1,15 @@
+parameters:
+  level: 5
+  phpVersion:
+    min: 70400
+    max: 80499
+  paths:
+    - MetadataEditor
+  bootstrapFiles:
+    - .phpstan/piwigo-stubs.php
+  treatPhpDocTypesAsCertain: false
+  ignoreErrors:
+    # Piwigo core file, present only inside a real Piwigo installation.
+    - identifier: includeOnce.fileNotFound
+      message: '#functions_metadata\.php#'
+      path: MetadataEditor/include/functions.inc.php

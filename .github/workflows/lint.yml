@@ -2,7 +2,12 @@ name: Lint
 
 on:
   push:
+    branches: [main]
+    tags-ignore: ['**']
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   php-lint:
@@ -11,9 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['7.4', '8.3']
+        php: ['7.4', '8.4']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up PHP ${{ matrix.php }}
         uses: shivammathur/setup-php@v2
@@ -23,5 +28,53 @@ jobs:
 
       - name: php -l on every PHP file
         run: |
-          set -e
-          find MetadataEditor -name '*.php' -print0 | xargs -0 -n1 php -l
+          set -euo pipefail
+          find MetadataEditor -name '*.php' -print0 | xargs -0 -n1 -P4 php -l
+
+  phpstan:
+    name: PHPStan (static analysis)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: phpstan:2
+
+      - name: Run PHPStan
+        run: phpstan analyse --no-progress --error-format=github
+
+  actionlint:
+    name: actionlint (workflow lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run actionlint
+        uses: raven-actions/actionlint@v2
+
+  tpl-encoding:
+    name: UTF-8 / line-ending sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: No BOM, no CRLF, valid UTF-8
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r -d '' f; do
+            if head -c3 "$f" | grep -q $'\xEF\xBB\xBF'; then
+              echo "::error file=$f::file starts with a UTF-8 BOM"; fail=1
+            fi
+            if grep -Iq $'\r' "$f"; then
+              echo "::error file=$f::file contains CRLF line endings"; fail=1
+            fi
+            if ! iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1; then
+              echo "::error file=$f::file is not valid UTF-8"; fail=1
+            fi
+          done < <(find MetadataEditor -type f \( -name '*.php' -o -name '*.tpl' \) -print0)
+          exit $fail
